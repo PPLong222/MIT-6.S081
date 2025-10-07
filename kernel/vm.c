@@ -432,3 +432,69 @@ copyinstr(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max)
     return -1;
   }
 }
+
+void 
+vmwalk(pagetable_t pagetable, int level) 
+{
+  for (int i = 0; i < PXMASK + 1; i++) {
+    pte_t pte = pagetable[i];
+    if ((pte & PTE_V) == 0) 
+      continue;
+    uint64 pa = PTE2PA(pte);
+    // indent
+    int j = level;
+    while (j++ < 3)
+      printf(".. ");
+    printf("..%d: pte %p pa %p\n", i, pte, pa);
+    
+    if ((pte & (PTE_R | PTE_W | PTE_X)) == 0)
+      vmwalk((pagetable_t)pa, level - 1);
+  }
+}
+
+// print page info
+void
+vmprint(pagetable_t pagetable) 
+{
+  printf("page table %p\n", pagetable);
+  vmwalk(pagetable, 3);
+}
+
+int
+walk_access(pagetable_t pagetable, uint64 va)
+{
+  if(va >= MAXVA)
+    panic("walk");
+
+  for(int level = 2; level > 0; level--) {
+    pte_t *pte = &pagetable[PX(level, va)];
+    if(*pte & PTE_V) {
+      pagetable = (pagetable_t)PTE2PA(*pte);
+    } else {
+      return 0;
+    }
+  }
+  return pagetable[PX(0, va)];
+}
+
+int
+vm_pgaccess(pagetable_t pagetable, uint64 va, uint64 mask_addr, int num)
+{
+  int mask = 0;
+  for (int i = 0; i < num; i++) {
+    pte_t *pte = walk(pagetable, va + i * PGSIZE, 0);
+    if (pte == 0) {
+      continue;
+    }
+    if (*pte & PTE_A) {
+      mask |= (1 << i);
+      *pte &= ~PTE_A;
+    }
+  }
+  
+  if (copyout(pagetable, mask_addr, (char*)&mask, sizeof(mask)) < 0) {
+    return -1;
+  }
+  return 0;
+}
+
